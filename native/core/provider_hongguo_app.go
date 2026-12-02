@@ -19,6 +19,10 @@ const hongguoAppBaseURL = "https://api5-normal-sinfonlinec.fqnovel.com"
 
 const hongguoAppUserAgent = "com.phoenix.read/74332 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)"
 
+// errHongguoEmptyBody 标记「HTTP 200 + 0 字节」的软拦截。播放门据此采用
+// 更长的冷却时间，与超时、5xx 等普通失败区分开。
+var errHongguoEmptyBody = errors.New("红果接口返回空体")
+
 type hongguoCatalogCursor struct {
 	Offset        int       `json:"offset"`
 	SessionID     string    `json:"sessionId,omitempty"`
@@ -154,7 +158,20 @@ func hongguoAppThrottle(ctx context.Context) error {
 func (downloader *Downloader) hongguoAppRequest(ctx context.Context, method, path string, extra url.Values, payload any) (map[string]any, error) {
 	client := downloader.hongguoClient()
 	client.mu.Lock()
-	base, deviceID, installID := client.baseURL, client.state.DeviceID, client.state.InstallID
+	base := client.baseURL
+	client.mu.Unlock()
+	return downloader.hongguoAppRequestAt(ctx, base, method, path, extra, payload)
+}
+
+// hongguoAppRequestAt 用指定基地址发请求。播放门需要按健康状态在 a/c 两站之间
+// 轮换，但目录、详情等仍走客户端默认基地址。
+func (downloader *Downloader) hongguoAppRequestAt(ctx context.Context, base, method, path string, extra url.Values, payload any) (map[string]any, error) {
+	client := downloader.hongguoClient()
+	client.mu.Lock()
+	if base == "" {
+		base = client.baseURL
+	}
+	deviceID, installID := client.state.DeviceID, client.state.InstallID
 	client.mu.Unlock()
 	query := url.Values{
 		"aid": {"8662"}, "app_name": {"novelread"}, "version_code": {"74332"}, "version_name": {"7.4.3.32"},
@@ -251,7 +268,11 @@ func (downloader *Downloader) hongguoAppRequest(ctx context.Context, method, pat
 			}
 			continue
 		}
-		if len(content) == 0 || len(content) > providerMaxBodyBytes {
+		if len(content) == 0 {
+			lastErr = errHongguoEmptyBody
+			continue
+		}
+		if len(content) > providerMaxBodyBytes {
 			lastErr = errors.New("红果 App 接口未返回有效数据")
 			continue
 		}

@@ -278,7 +278,7 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 	go func() {
 		prewarmCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		_, _, _ = d.hongguoPlaybackIdentity(prewarmCtx, false)
+		_, _ = d.hongguoPlaybackIdentity(prewarmCtx, false)
 	}()
 	engine.loadResourceSettings()
 	d.loadRankingCache()
